@@ -1,0 +1,50 @@
+name: Publish Geli Android
+on:
+  push:
+    branches: [main]
+    paths: ['Geli.apk', 'VERSION']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: geli-android-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the package, signature and release version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(cat VERSION)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test -s "notes/$version.md"
+          sha256sum -c SHA256SUMS
+          bt="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$bt/apksigner" verify --print-certs Geli.apk > "$RUNNER_TEMP/cert.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 42571b16fa9c7a25486c37e6d7cd9f797ecacf2d5f821baf737656eeed4a895c' "$RUNNER_TEMP/cert.txt"
+          "$bt/aapt" dump badging Geli.apk > "$RUNNER_TEMP/package.txt"
+          grep -F "package: name='dev.utalearn.preview'" "$RUNNER_TEMP/package.txt" | grep -F "versionName='$version'"
+          cp Geli.apk "Geli-$version.apk"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Publish once per signed version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          asset="Geli-$VERSION.apk"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release download "$tag" --pattern "$asset" --dir "$RUNNER_TEMP"
+            cmp "$asset" "$RUNNER_TEMP/$asset"
+            exit 0
+          fi
+          gh release create "$tag" "$asset" --target "$GITHUB_SHA" --title "歌里 $VERSION · Android 公开测试" --notes-file "notes/$VERSION.md"
+          gh release download "$tag" --pattern "$asset" --dir "$RUNNER_TEMP"
+          cmp "$asset" "$RUNNER_TEMP/$asset"

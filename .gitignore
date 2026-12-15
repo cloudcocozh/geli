@@ -1,0 +1,12 @@
+*
+!/.gitignore
+!/.gitattributes
+!/.github/
+!/.github/workflows/
+!/.github/workflows/release.yml
+!/Geli.apk
+!/README.md
+!/SHA256SUMS
+!/VERSION
+!/notes/
+!/notes/*.md
