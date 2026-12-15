@@ -54,3 +54,20 @@ jobs:
           gh release create "$tag" "$asset" --target "$GITHUB_SHA" --title "歌里 $VERSION · Android 公开测试" --notes-file "notes/$VERSION.md"
           gh release download "$tag" --pattern "$asset" --dir "$RUNNER_TEMP"
           cmp "$asset" "$RUNNER_TEMP/$asset"
+      - name: Verify both public links without authentication
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Public APK size in bytes: $(stat -c%s Geli.apk)"
+          base="https://github.com/cloudcocozh/geli"
+          for path in "releases/download/v$VERSION/Geli-$VERSION.apk" "raw/main/Geli.apk"; do
+            for attempt in 1 2 3 4 5; do
+              if curl -q --fail --silent --show-error --location --proto '=https' --max-time 60 "$base/$path" --output "$RUNNER_TEMP/public.apk" && cmp -s Geli.apk "$RUNNER_TEMP/public.apk"; then
+                echo "Anonymous download verified: $path"
+                sha256sum "$RUNNER_TEMP/public.apk"
+                break
+              fi
+              if [ "$attempt" = 5 ]; then exit 1; fi
+              sleep 15
+            done
+          done
