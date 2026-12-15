@@ -2,7 +2,7 @@ name: Publish Geli Android
 on:
   push:
     branches: [main]
-    paths: ['Geli.apk', 'VERSION']
+    paths: ['Geli.apk', 'VERSION', '.github/workflows/release.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -14,7 +14,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Verify the package, signature and release version
@@ -25,9 +25,15 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test -s "notes/$version.md"
           sha256sum -c SHA256SUMS
-          bt="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          "$bt/apksigner" verify --print-certs Geli.apk > "$RUNNER_TEMP/cert.txt"
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 42571b16fa9c7a25486c37e6d7cd9f797ecacf2d5f821baf737656eeed4a895c' "$RUNNER_TEMP/cert.txt"
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$bt/apksigner" ]]; then
+            bt="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          fi
+          "$bt/apksigner" verify --verbose --print-certs-pem Geli.apk | tee "$RUNNER_TEMP/cert.txt"
+          test "$(grep -c 'BEGIN CERTIFICATE' "$RUNNER_TEMP/cert.txt")" -eq 1
+          digest="$(openssl x509 -in "$RUNNER_TEMP/cert.txt" -outform DER | sha256sum | cut -d' ' -f1)"
+          echo "Signer SHA-256 $digest"
+          test "$digest" = 42571b16fa9c7a25486c37e6d7cd9f797ecacf2d5f821baf737656eeed4a895c
           "$bt/aapt" dump badging Geli.apk > "$RUNNER_TEMP/package.txt"
           grep -F "package: name='dev.utalearn.preview'" "$RUNNER_TEMP/package.txt" | grep -F "versionName='$version'"
           cp Geli.apk "Geli-$version.apk"
